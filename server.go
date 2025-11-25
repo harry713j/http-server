@@ -1,12 +1,11 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
-	"strings"
+
+	"github.com/harry713j/http-server-go/request"
 )
 
 const defaultListeningAddr = ":8080"
@@ -63,46 +62,12 @@ func (s *Server) acceptConnection() error {
 }
 
 func (s *Server) handleConnection(conn net.Conn) {
-	//
-	lines := s.getLines(conn)
-
-	for line := range lines {
-		fmt.Printf("%s\n", line)
+	r, err := request.RequestParser(conn)
+	if err != nil {
+		slog.Error("failed to parse the request", "err", err)
+		return
 	}
-}
 
-func (s *Server) getLines(rc io.ReadCloser) <-chan string {
-	lineCh := make(chan string)
-
-	go func(lineCh chan<- string) {
-		defer rc.Close()
-
-		buf := make([]byte, 8)
-		line := ""
-		for {
-			n, err := rc.Read(buf)
-			if err != nil {
-				if errors.Is(err, io.EOF) {
-					break
-				}
-
-				slog.Error("rc reading error", "err", err)
-				continue
-			}
-
-			line += string(buf[:n])
-			idx := strings.Index(line, "\n")
-
-			if idx != -1 {
-				lineCh <- line[:idx]
-				line = line[idx+1:]
-			}
-
-		}
-
-		lineCh <- line
-		close(lineCh)
-	}(lineCh)
-
-	return lineCh
+	fmt.Printf("Request Line:\n- Method: %s\n- Target: %s\n- Version: %s\n",
+		r.RequestLine.Method, r.RequestLine.RequestTarget, r.RequestLine.HttpVersion)
 }
