@@ -70,4 +70,9 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 	fmt.Printf("Request Line:\n- Method: %s\n- Target: %s\n- Version: %s\n",
 		r.RequestLine.Method, r.RequestLine.RequestTarget, r.RequestLine.HttpVersion)
+
+	fmt.Println("Headers:")
+	r.Headers.ForEach(func(k, v string) {
+		fmt.Printf("- %s: %s\n", k, v)
+	})
 }

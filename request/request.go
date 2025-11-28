@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"unicode"
+
+	"github.com/harry713j/http-server-go/headers"
 )
 
 type parserState string
@@ -19,14 +21,15 @@ type RequestLine struct {
 
 type Request struct {
 	RequestLine RequestLine
-	Headers     map[string]string
+	Headers     *headers.Headers
 	Body        []byte
 	state       parserState
 }
 
 var (
-	stateInit parserState = "init"
-	stateDone parserState = "done"
+	stateInit   parserState = "init"
+	stateHeader parserState = "header"
+	stateDone   parserState = "done"
 )
 
 const crlf = "\r\n"
@@ -38,7 +41,8 @@ var (
 
 func newRequest() *Request {
 	return &Request{
-		state: stateInit,
+		state:   stateInit,
+		Headers: headers.NewHeaders(),
 	}
 }
 
@@ -52,9 +56,7 @@ func RequestParser(r io.Reader) (*Request, error) {
 		readN, err := r.Read(buf[bufLen:])
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-
 				// check if the state is done or not
-
 				break
 			}
 
@@ -87,7 +89,6 @@ func parseRequestLine(b []byte) (*RequestLine, int, error) {
 	}
 
 	requestLine := b[:idx]
-	read := len(requestLine)
 
 	// separate part of the request line
 	parts := bytes.Split(requestLine, []byte(" "))
@@ -110,35 +111,54 @@ func parseRequestLine(b []byte) (*RequestLine, int, error) {
 		return nil, 0, ErrUnsupportedHttp
 	}
 
-	return rl, read, nil
+	return rl, idx + 2, nil
 }
 
 func (r *Request) parse(data []byte) (int, error) {
 	read := 0
 
-	switch r.state {
-	case stateInit:
-		// parse the request-line
-		rl, n, err := parseRequestLine(data[read:])
-		if err != nil {
-			return 0, err
+	for {
+		switch r.state {
+		case stateInit:
+			// parse the request-line
+			rl, n, err := parseRequestLine(data[read:])
+			if err != nil {
+				return 0, err
+			}
+
+			// didn't parse any data because we have not get the \r\n
+			if n == 0 {
+				return 0, nil
+			}
+
+			read += n
+			r.RequestLine = *rl
+			r.state = stateHeader
+
+		case stateHeader:
+			n, done, err := r.Headers.Parse(data[read:])
+
+			if err != nil {
+				return 0, err
+			}
+
+			// if n == 0 i.e we don't have enough data to find \r\n in header-line
+			// then we should return the number of bytes read for request line i.e. read
+			if n == 0 {
+				return read, nil
+			}
+
+			read += n
+
+			if done {
+				r.state = stateDone
+			}
+
+		case stateDone:
+			return read, nil
 		}
-
-		// didn't parse any data
-		if n == 0 {
-			break
-		}
-
-		read += n
-		r.RequestLine = *rl
-		r.state = stateDone
-
-		return read, nil
-	case stateDone:
-		break
 	}
 
-	return read, nil
 }
 
 func (rl *RequestLine) validHttp() bool {

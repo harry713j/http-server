@@ -1,6 +1,7 @@
 package request
 
 import (
+	"fmt"
 	"io"
 	"testing"
 )
@@ -12,11 +13,11 @@ type chunkReader struct {
 }
 
 // chunk reader implements the reader interface
-// Read reads up to len(p) or numBytesPerRead bytes from the string per call
+// Read reads up to len(p) or numOfBytesPerRead bytes from the string per call
 // its useful for simulating reading a variable number of bytes per chunk from a network connection
 func (cr *chunkReader) Read(b []byte) (int, error) {
 	// if all the data is copied to b
-	if cr.pos >= len(b) {
+	if cr.pos >= len(cr.data) {
 		return 0, io.EOF
 	}
 	// this line for last chunks, because there will be the case where numOfBytesPerRead > number of bytes left in data
@@ -124,6 +125,84 @@ func TestRequestParser(t *testing.T) {
 			}
 			if r.RequestLine.HttpVersion != tt.wantVersion {
 				t.Fatalf("got version = %v, want %v", r.RequestLine.HttpVersion, tt.wantVersion)
+			}
+		})
+	}
+}
+
+func TestRequestParserForHeader(t *testing.T) {
+	tests := []struct {
+		name        string
+		reader      *chunkReader
+		wantHeaders map[string]string
+		wantErr     bool
+	}{
+		{
+			name: "Test: Standard Headers",
+			reader: &chunkReader{
+				data:              "GET / HTTP/1.1\r\nHost: localhost:8080\r\nUser-Agent: curl/7.81.0\r\nAccept: */*\r\n\r\n",
+				numOfBytesPerRead: 3,
+			},
+			wantHeaders: map[string]string{
+				"host":       "localhost:8080",
+				"user-agent": "curl/7.81.0",
+				"accept":     "*/*",
+			},
+			wantErr: false,
+		},
+		{
+			name: "Test: Malformed Header",
+			reader: &chunkReader{
+				data:              "GET / HTTP/1.1\r\nHost localhost:8080\r\n\r\n",
+				numOfBytesPerRead: 3,
+			},
+			wantHeaders: map[string]string{},
+			wantErr:     true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := RequestParser(tt.reader)
+			if tt.wantErr && err == nil {
+				t.Fatalf("expected an error, but got none")
+				return
+			}
+
+			if !tt.wantErr && err != nil {
+				t.Fatalf("expected no error, but got one")
+				return
+			}
+
+			if tt.wantErr && r != nil {
+				t.Fatalf("expected request nil, got %v", r)
+				return
+			}
+
+			if !tt.wantErr && r == nil {
+				t.Fatal("expected request not nil, got nil")
+				return
+			}
+
+			if r == nil {
+				return
+			}
+
+			fmt.Printf("Request Line: %s\n", r.RequestLine)
+			fmt.Printf("Header: %s\n", r.Headers)
+			// compare two map if they not equal then test failed
+			if len(tt.wantHeaders) != r.Headers.Size() {
+				t.Errorf("expected size of header=%d, got=%d", len(tt.wantHeaders), r.Headers.Size())
+			}
+
+			// compare each key is exists in the map or not
+			for wK, wV := range tt.wantHeaders {
+				v := r.Headers.Get(wK)
+
+				if v == "" || v != wV {
+					t.Errorf("headers key-value not matching, expected value %s for key %s, got %s", wV, wK, v)
+					return
+				}
 			}
 		})
 	}
