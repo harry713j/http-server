@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"unicode"
 
 	"github.com/harry713j/http-server-go/headers"
@@ -29,6 +30,7 @@ type Request struct {
 var (
 	stateInit   parserState = "init"
 	stateHeader parserState = "header"
+	stateBody   parserState = "body"
 	stateDone   parserState = "done"
 )
 
@@ -56,12 +58,16 @@ func RequestParser(r io.Reader) (*Request, error) {
 		readN, err := r.Read(buf[bufLen:])
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				// check if the state is done or not
-				break
-			}
+				if request.state != stateDone {
+					// message finished before parsing
+					return nil, fmt.Errorf("incomplete http request message")
+				}
 
-			slog.Error("failed to read request", "err", err)
-			return nil, err
+				break
+			} else {
+				slog.Error("failed to read request", "err", err)
+				return nil, err
+			}
 		}
 
 		bufLen += readN
@@ -84,7 +90,8 @@ func parseRequestLine(b []byte) (*RequestLine, int, error) {
 	// find the index of '\r\n'
 	idx := bytes.Index(b, []byte(crlf))
 	if idx == -1 {
-		// that means the message is not parsed till the first crlf or the parsing of the request line or in general the start line is not completed yet
+		// that means the message is not parsed till the first crlf or the parsing of the request line
+		//  or in general the start line is not completed yet
 		return nil, 0, nil
 	}
 
@@ -151,6 +158,41 @@ func (r *Request) parse(data []byte) (int, error) {
 			read += n
 
 			if done {
+				r.state = stateBody
+			}
+
+		case stateBody:
+			// get the content-length header, if it exists then parse the body otherwise not
+			// i am assuming content-length header would be present,
+			contentLenStr := r.Headers.Get("Content-Length")
+			if contentLenStr == "" {
+				r.state = stateDone
+				break
+			}
+
+			contentLen, err := strconv.Atoi(contentLenStr)
+			if err != nil {
+				return 0, fmt.Errorf("malformed content-length value")
+			}
+
+			available := len(data[read:])
+
+			// If no data available, return to allow reading more
+			if available == 0 {
+				return read, nil
+			}
+
+			// Append all available data to body
+			r.Body = append(r.Body, data[read:]...)
+			read += available
+
+			// Check if body length exceeds Content-Length
+			if len(r.Body) > contentLen {
+				return 0, fmt.Errorf("body length exceeds content-length: got %d, expected %d", len(r.Body), contentLen)
+			}
+
+			// Check if body is complete
+			if len(r.Body) == contentLen {
 				r.state = stateDone
 			}
 

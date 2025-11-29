@@ -74,7 +74,7 @@ func TestRequestParser(t *testing.T) {
 		{
 			name: "Test: Good POST with path",
 			reader: &chunkReader{
-				data:              "POST /coffee HTTP/1.1\r\nHost: localhost:8080\r\rUser-Agent: curl/7.81.0\r\nAccept: */*\r\nContent-Length: 21\r\n\r\n{\"flavour\":\"darkmode\"}",
+				data:              "POST /coffee HTTP/1.1\r\nHost: localhost:8080\r\nUser-Agent: curl/7.81.0\r\nAccept: */*\r\nContent-Length: 22\r\n\r\n{\"flavour\":\"darkmode\"}",
 				numOfBytesPerRead: 3,
 			},
 			wantMethod:  "POST",
@@ -188,8 +188,6 @@ func TestRequestParserForHeader(t *testing.T) {
 				return
 			}
 
-			fmt.Printf("Request Line: %s\n", r.RequestLine)
-			fmt.Printf("Header: %s\n", r.Headers)
 			// compare two map if they not equal then test failed
 			if len(tt.wantHeaders) != r.Headers.Size() {
 				t.Errorf("expected size of header=%d, got=%d", len(tt.wantHeaders), r.Headers.Size())
@@ -204,6 +202,80 @@ func TestRequestParserForHeader(t *testing.T) {
 					return
 				}
 			}
+		})
+	}
+}
+
+func TestParseBody(t *testing.T) {
+	tests := []struct {
+		name     string
+		reader   *chunkReader
+		wantBody string
+		wantErr  bool
+	}{
+		{
+			name: "Test: Standard Body",
+			reader: &chunkReader{
+				data: "POST /submit HTTP/1.1\r\n" +
+					"Host: localhost:42069\r\n" +
+					"Content-Length: 13\r\n" +
+					"\r\n" +
+					"hello world!\n",
+				numOfBytesPerRead: 3,
+			},
+			wantBody: "hello world!\n",
+			wantErr:  false,
+		},
+		{
+			name: "Test: Body shorter than reported content length",
+			reader: &chunkReader{
+				data: "POST /submit HTTP/1.1\r\n" +
+					"Host: localhost:42069\r\n" +
+					"Content-Length: 20\r\n" +
+					"\r\n" +
+					"partial content",
+				numOfBytesPerRead: 3,
+			},
+			wantBody: "",
+			wantErr:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := RequestParser(tt.reader)
+
+			fmt.Printf("r: %v, err: %v\n", r, err)
+			if tt.wantErr && err == nil {
+				t.Fatalf("expected an error, but got none")
+				return
+			}
+
+			if !tt.wantErr && err != nil {
+				t.Fatalf("expected no error, but got one")
+				return
+			}
+
+			if tt.wantErr && r != nil {
+				t.Fatalf("expected request nil, got %v", r)
+				return
+			}
+
+			if !tt.wantErr && r == nil {
+				t.Fatal("expected request not nil, got nil")
+				return
+			}
+
+			if r == nil {
+				return
+			}
+
+			fmt.Printf("body: %s\n", r.Body)
+
+			if tt.wantBody != string(r.Body) {
+				t.Errorf("expected body=%s, got %s", tt.wantBody, string(r.Body))
+			}
+
 		})
 	}
 }

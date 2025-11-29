@@ -75,4 +75,5 @@ func (s *Server) handleConnection(conn net.Conn) {
 	r.Headers.ForEach(func(k, v string) {
 		fmt.Printf("- %s: %s\n", k, v)
 	})
+	fmt.Printf("Body:\n%s\n", r.Body)
 }
