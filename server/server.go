@@ -1,6 +1,7 @@
-package main
+package server
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -39,17 +40,27 @@ func (s *Server) Listen() error {
 
 	s.listener = ln
 
-	return s.acceptConnection()
+	go s.acceptConnection()
+	return nil
+}
+
+// close the server
+func (s *Server) Close() error {
+	return s.listener.Close()
 }
 
 // accept connection from client
 func (s *Server) acceptConnection() error {
-	slog.Info("server is running", "addr", s.ListenAddr)
+	slog.Info("Server is running", "Addr", s.ListenAddr)
 
 	// listen for client connection
 	for {
-		conn, err := s.listener.Accept()
+		conn, err := s.listener.Accept() // Accept() blocks
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				slog.Info("listener closed, stopping accept loop")
+				return nil
+			}
 			// log it
 			slog.Error("accept connection err", "err", err)
 			continue
@@ -62,6 +73,9 @@ func (s *Server) acceptConnection() error {
 }
 
 func (s *Server) handleConnection(conn net.Conn) {
+
+	defer conn.Close()
+
 	r, err := request.RequestParser(conn)
 	if err != nil {
 		slog.Error("failed to parse the request", "err", err)
@@ -76,4 +90,25 @@ func (s *Server) handleConnection(conn net.Conn) {
 		fmt.Printf("- %s: %s\n", k, v)
 	})
 	fmt.Printf("Body:\n%s\n", r.Body)
+
+	// write response to that connection
+	respLine := "HTTP/1.1 200 OK\r\n"
+	respHeader := "Content-Type: text/plain\r\nContent-Length: 12\r\n\r\n"
+	respBody := []byte("Hello World!")
+
+	// write response line
+	if _, err := fmt.Fprint(conn, respLine); err != nil {
+		slog.Error("failed to write response line", "addr", conn.RemoteAddr(), "err", err)
+		return
+	}
+
+	// write headers
+	if _, err := fmt.Fprint(conn, respHeader); err != nil {
+		slog.Error("failed to write response headers", "addr", conn.RemoteAddr(), "err", err)
+		return
+	}
+
+	if _, err := conn.Write([]byte(respBody)); err != nil {
+		slog.Error("failed to write response body", "addr", conn.RemoteAddr(), "err", err)
+	}
 }
