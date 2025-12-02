@@ -39,6 +39,11 @@ func (h *Headers) Remove(key string) {
 	delete(h.headers, key)
 }
 
+func (h *Headers) Replace(key string, value string) {
+	key = strings.ToLower(key)
+	h.headers[key] = value
+}
+
 func (h *Headers) Size() int {
 	return len(h.headers)
 }
