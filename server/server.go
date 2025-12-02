@@ -1,13 +1,23 @@
 package server
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 
 	"github.com/harry713j/http-server-go/request"
+	"github.com/harry713j/http-server-go/response"
 )
+
+type HandlerError struct {
+	StatusCode response.StatusCode
+	Message    string
+}
+
+type Handler func(w io.Writer, r *request.Request) *HandlerError
 
 const defaultListeningAddr = ":8080"
 
@@ -18,16 +28,18 @@ type Config struct {
 type Server struct {
 	Config
 	listener net.Listener
+	handler  Handler
 }
 
 // constructor
-func NewServer(cfg Config) *Server {
+func NewServer(cfg Config, handler Handler) *Server {
 	if len(cfg.ListenAddr) == 0 {
 		cfg.ListenAddr = defaultListeningAddr
 	}
 
 	return &Server{
-		Config: cfg,
+		Config:  cfg,
+		handler: handler,
 	}
 }
 
@@ -55,7 +67,7 @@ func (s *Server) acceptConnection() error {
 
 	// listen for client connection
 	for {
-		conn, err := s.listener.Accept() // Accept() blocks
+		conn, err := s.listener.Accept() // Accept() is blocking
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				slog.Info("listener closed, stopping accept loop")
@@ -91,24 +103,53 @@ func (s *Server) handleConnection(conn net.Conn) {
 	})
 	fmt.Printf("Body:\n%s\n", r.Body)
 
-	// write response to that connection
-	respLine := "HTTP/1.1 200 OK\r\n"
-	respHeader := "Content-Type: text/plain\r\nContent-Length: 12\r\n\r\n"
-	respBody := []byte("Hello World!")
+	w := bytes.NewBuffer([]byte{})
 
-	// write response line
-	if _, err := fmt.Fprint(conn, respLine); err != nil {
-		slog.Error("failed to write response line", "addr", conn.RemoteAddr(), "err", err)
+	if hErr := s.handler(w, r); hErr != nil {
+		if err := hErr.WriteErr(conn); err != nil {
+			slog.Error("error writing handler error", "err", err)
+		}
+
 		return
 	}
 
+	// write response to that connection
+	statusCode := response.StatusOk
+	respBody := w.Bytes()
+	// write response line
+	if err := response.WriteStatusLine(conn, statusCode); err != nil {
+		slog.Error("failed to write response line", "addr", conn.RemoteAddr(), "err", err)
+		return
+	}
 	// write headers
-	if _, err := fmt.Fprint(conn, respHeader); err != nil {
+	headers := response.GetDefaultHeaders(len(respBody))
+	if err := response.WriteHeaders(conn, headers); err != nil {
 		slog.Error("failed to write response headers", "addr", conn.RemoteAddr(), "err", err)
 		return
 	}
 
-	if _, err := conn.Write([]byte(respBody)); err != nil {
+	if _, err := conn.Write(respBody); err != nil {
 		slog.Error("failed to write response body", "addr", conn.RemoteAddr(), "err", err)
 	}
+}
+
+func (h HandlerError) WriteErr(w io.Writer) error {
+	body := []byte(h.Message)
+	headers := response.GetDefaultHeaders(len(body))
+
+	// write status line
+	if err := response.WriteStatusLine(w, h.StatusCode); err != nil {
+		return err
+	}
+
+	if err := response.WriteHeaders(w, headers); err != nil {
+		return err
+	}
+
+	// write response body
+	if _, err := w.Write(body); err != nil {
+		return err
+	}
+
+	return nil
 }
