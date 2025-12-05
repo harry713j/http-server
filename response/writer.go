@@ -10,8 +10,8 @@ import (
 type writerState int
 
 type Writer struct {
-	w     io.Writer
-	state writerState
+	writer io.Writer
+	state  writerState
 }
 
 const (
@@ -22,45 +22,78 @@ const (
 )
 
 func NewWriter(w io.Writer) *Writer {
-	return &Writer{w: w, state: StateWriteStatus}
+	return &Writer{writer: w, state: StateWriteStatus}
 }
 
-func (wr *Writer) WriteStatusLine(code StatusCode) error {
-	if wr.state != StateWriteStatus {
+func (w *Writer) WriteStatusLine(code StatusCode) error {
+	if w.state != StateWriteStatus {
 		return fmt.Errorf("status line should be written first")
 	}
 
-	if err := WriteStatusLine(wr.w, code); err != nil {
+	if err := WriteStatusLine(w.writer, code); err != nil {
 		return err
 	}
 
-	wr.state = StateWriteHeader
+	w.state = StateWriteHeader
 	return nil
 }
 
-func (wr *Writer) WriteHeaders(headers *headers.Headers) error {
-	if wr.state != StateWriteHeader {
+func (w *Writer) WriteHeaders(headers *headers.Headers) error {
+	if w.state != StateWriteHeader {
 		return fmt.Errorf("header should be written after status line")
 	}
 
-	if err := WriteHeaders(wr.w, headers); err != nil {
+	if err := WriteHeaders(w.writer, headers); err != nil {
 		return err
 	}
 
-	wr.state = StateWriteBody
+	w.state = StateWriteBody
 	return nil
 }
 
-func (wr *Writer) WriteBody(b []byte) (int, error) {
-	if wr.state != StateWriteBody {
+func (w *Writer) WriteBody(b []byte) (int, error) {
+	if w.state != StateWriteBody {
 		return 0, fmt.Errorf("body should be written after headers")
 	}
 
-	n, err := wr.w.Write(b)
+	n, err := w.writer.Write(b)
 	if err != nil {
 		return 0, err
 	}
 
-	wr.state = StateWriteDone
+	w.state = StateWriteDone
+	return n, nil
+}
+
+func (w *Writer) WriteChunkedBody(b []byte) (int, error) {
+	if w.state != StateWriteBody {
+		return 0, fmt.Errorf("body should be written after headers")
+	}
+
+	chunkedHeader := fmt.Sprintf("%x\r\n", len(b))
+	if _, err := w.writer.Write([]byte(chunkedHeader)); err != nil {
+		return 0, err
+	}
+	// merge the b with \r\n
+	b = append(b, []byte("\r\n")...)
+	n, err := w.writer.Write(b)
+	if err != nil {
+		return 0, err
+	}
+
+	return n, nil
+}
+
+func (w *Writer) WriteChunkedBodyDone() (int, error) {
+	if w.state != StateWriteBody {
+		return 0, fmt.Errorf("body should be written after headers")
+	}
+
+	n, err := w.writer.Write([]byte("0\r\n\r\n"))
+	if err != nil {
+		return 0, err
+	}
+
+	w.state = StateWriteDone
 	return n, nil
 }

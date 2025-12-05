@@ -3,8 +3,10 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/harry713j/http-server-go/request"
@@ -19,13 +21,47 @@ func main() {
 		body := respondOk()
 		h := response.GetDefaultHeaders(0)
 
-		switch r.RequestLine.RequestTarget {
-		case "/yourproblem":
+		path := r.RequestLine.RequestTarget
+
+		switch {
+		case path == "/yourproblem":
 			status = response.StatusBadRequest
 			body = respondBadRequest()
-		case "/myproblem":
+		case path == "/myproblem":
 			status = response.StatusInternalServerError
 			body = respondInternalServerErr()
+		case strings.HasPrefix(path, "/httpbin/stream"):
+			target := r.RequestLine.RequestTarget
+
+			resp, err := http.Get("https://httpbin.org/" + target[len("/httpbin/"):])
+			if err != nil {
+				status = response.StatusInternalServerError
+				body = respondInternalServerErr()
+				break
+			}
+
+			defer resp.Body.Close()
+
+			w.WriteStatusLine(status)
+			h.Remove("Content-Length")
+			h.Replace("Content-Type", "text/plane")
+			h.Replace("Transfer-Encoding", "chunked")
+			w.WriteHeaders(h)
+
+			// write chunked body
+			for {
+				data := make([]byte, 32)
+				n, err := resp.Body.Read(data)
+				if err != nil {
+					status = response.StatusInternalServerError
+					body = respondInternalServerErr()
+					break
+				}
+
+				w.WriteChunkedBody(data[:n])
+			}
+
+			w.WriteChunkedBodyDone()
 		}
 
 		h.Replace("Content-Length", fmt.Sprintf("%d", len(body)))
