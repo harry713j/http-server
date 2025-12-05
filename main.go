@@ -32,6 +32,21 @@ func main() {
 		case path == "/myproblem":
 			status = response.StatusInternalServerError
 			body = respondInternalServerErr()
+		case strings.HasPrefix(path, "/video"):
+			file, err := os.ReadFile("./assets/vim.mp4")
+			if err != nil {
+				status = response.StatusInternalServerError
+				body = respondInternalServerErr()
+				break
+			}
+
+			h.Replace("Content-Length", fmt.Sprintf("%d", len(file)))
+			h.Replace("Content-Type", "video/mp4")
+
+			w.WriteStatusLine(response.StatusOk)
+			w.WriteHeaders(h)
+			w.WriteBody(file)
+
 		case strings.HasPrefix(path, "/httpbin"):
 			target := r.RequestLine.RequestTarget
 
