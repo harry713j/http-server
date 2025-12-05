@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/harry713j/http-server-go/headers"
 	"github.com/harry713j/http-server-go/request"
 	"github.com/harry713j/http-server-go/response"
 	"github.com/harry713j/http-server-go/server"
@@ -30,7 +32,7 @@ func main() {
 		case path == "/myproblem":
 			status = response.StatusInternalServerError
 			body = respondInternalServerErr()
-		case strings.HasPrefix(path, "/httpbin/stream"):
+		case strings.HasPrefix(path, "/httpbin"):
 			target := r.RequestLine.RequestTarget
 
 			resp, err := http.Get("https://httpbin.org/" + target[len("/httpbin/"):])
@@ -46,8 +48,11 @@ func main() {
 			h.Remove("Content-Length")
 			h.Replace("Content-Type", "text/plane")
 			h.Replace("Transfer-Encoding", "chunked")
+			h.Add("Trailer", "X-Content-SHA256")
+			h.Add("Trailer", "X-Content-Length")
 			w.WriteHeaders(h)
 
+			fullBody := []byte{}
 			// write chunked body
 			for {
 				data := make([]byte, 32)
@@ -59,9 +64,23 @@ func main() {
 				}
 
 				w.WriteChunkedBody(data[:n])
+				fullBody = append(fullBody, data[:n]...)
 			}
 
 			w.WriteChunkedBodyDone()
+
+			hash := sha256.Sum256(fullBody)
+			out := fmt.Sprintf("%x", hash)
+			length := fmt.Sprintf("%d", len(fullBody))
+
+			trailers := headers.NewHeaders()
+			trailers.Add("X-Content-SHA256", out)
+			trailers.Add("X-Content-Length", length)
+
+			// write trailer
+			w.WriteTrailers(trailers)
+
+			w.WriteBody([]byte("\r\n"))
 		}
 
 		h.Replace("Content-Length", fmt.Sprintf("%d", len(body)))

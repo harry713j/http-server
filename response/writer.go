@@ -89,11 +89,19 @@ func (w *Writer) WriteChunkedBodyDone() (int, error) {
 		return 0, fmt.Errorf("body should be written after headers")
 	}
 
-	n, err := w.writer.Write([]byte("0\r\n\r\n"))
+	n, err := w.writer.Write([]byte("0\r\n"))
 	if err != nil {
 		return 0, err
 	}
 
 	w.state = StateWriteDone
 	return n, nil
+}
+
+func (w *Writer) WriteTrailers(trailers *headers.Headers) error {
+	if err := WriteHeaders(w.writer, trailers); err != nil {
+		return err
+	}
+
+	return nil
 }
