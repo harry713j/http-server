@@ -106,34 +106,6 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 	s.handler(respWriter, r)
 
-	// w := bytes.NewBuffer([]byte{})
-
-	// if hErr := s.handler(w, r); hErr != nil {
-	// 	if err := hErr.WriteErr(conn); err != nil {
-	// 		slog.Error("error writing handler error", "err", err)
-	// 	}
-
-	// 	return
-	// }
-
-	// // write response to that connection
-	// statusCode := response.StatusOk
-	// respBody := w.Bytes()
-	// // write response line
-	// if err := response.WriteStatusLine(conn, statusCode); err != nil {
-	// 	slog.Error("failed to write response line", "addr", conn.RemoteAddr(), "err", err)
-	// 	return
-	// }
-	// // write headers
-	// headers := response.GetDefaultHeaders(len(respBody))
-	// if err := response.WriteHeaders(conn, headers); err != nil {
-	// 	slog.Error("failed to write response headers", "addr", conn.RemoteAddr(), "err", err)
-	// 	return
-	// }
-
-	// if _, err := conn.Write(respBody); err != nil {
-	// 	slog.Error("failed to write response body", "addr", conn.RemoteAddr(), "err", err)
-	// }
 }
 
 func (h HandlerError) WriteErr(w io.Writer) error {
